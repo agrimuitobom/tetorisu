@@ -1,0 +1,573 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+
+// --- Constants ---
+const STAGE_WIDTH = 10;
+const STAGE_HEIGHT = 20;
+
+const TETROMINOS = {
+  0: { shape: [[0]], color: 'transparent', classes: '' },
+  I: {
+    shape: [
+      [0, 0, 0, 0],
+      ['I', 'I', 'I', 'I'],
+      [0, 0, 0, 0],
+      [0, 0, 0, 0]
+    ],
+    color: '#06b6d4',
+    classes: 'bg-gradient-to-br from-cyan-300 to-cyan-600 shadow-[0_0_12px_rgba(6,182,212,0.8)] border-cyan-200'
+  },
+  J: {
+    shape: [
+      ['J', 0, 0],
+      ['J', 'J', 'J'],
+      [0, 0, 0]
+    ],
+    color: '#3b82f6',
+    classes: 'bg-gradient-to-br from-blue-400 to-blue-700 shadow-[0_0_12px_rgba(59,130,246,0.8)] border-blue-200'
+  },
+  L: {
+    shape: [
+      [0, 0, 'L'],
+      ['L', 'L', 'L'],
+      [0, 0, 0]
+    ],
+    color: '#f97316',
+    classes: 'bg-gradient-to-br from-orange-400 to-orange-700 shadow-[0_0_12px_rgba(249,115,22,0.8)] border-orange-200'
+  },
+  O: {
+    shape: [
+      ['O', 'O'],
+      ['O', 'O']
+    ],
+    color: '#eab308',
+    classes: 'bg-gradient-to-br from-yellow-300 to-yellow-600 shadow-[0_0_12px_rgba(234,179,8,0.8)] border-yellow-200'
+  },
+  S: {
+    shape: [
+      [0, 'S', 'S'],
+      ['S', 'S', 0],
+      [0, 0, 0]
+    ],
+    color: '#22c55e',
+    classes: 'bg-gradient-to-br from-green-400 to-green-700 shadow-[0_0_12px_rgba(34,197,94,0.8)] border-green-200'
+  },
+  T: {
+    shape: [
+      [0, 'T', 0],
+      ['T', 'T', 'T'],
+      [0, 0, 0]
+    ],
+    color: '#a855f7',
+    classes: 'bg-gradient-to-br from-purple-400 to-purple-700 shadow-[0_0_12px_rgba(168,85,247,0.8)] border-purple-200'
+  },
+  Z: {
+    shape: [
+      ['Z', 'Z', 0],
+      [0, 'Z', 'Z'],
+      [0, 0, 0]
+    ],
+    color: '#ef4444',
+    classes: 'bg-gradient-to-br from-red-400 to-red-700 shadow-[0_0_12px_rgba(239,68,68,0.8)] border-red-200'
+  },
+};
+
+const randomTetromino = () => {
+  const tetrominos = 'IJLOSTZ';
+  const randTetromino = tetrominos[Math.floor(Math.random() * tetrominos.length)];
+  return TETROMINOS[randTetromino].shape;
+};
+
+const createStage = () => Array.from(Array(STAGE_HEIGHT), () => new Array(STAGE_WIDTH).fill([0, 'clear']));
+
+// --- Components ---
+
+const Cell = ({ type, mode }) => {
+  if (type === 0) {
+    return <div className="w-full h-full bg-slate-800/30 border-t border-l border-slate-700/20 border-b border-r border-slate-900/50 rounded-[4px]" />;
+  }
+  
+  const tetromino = TETROMINOS[type];
+  
+  if (mode === 'ghost') {
+    return (
+      <div 
+        className="w-full h-full border-2 rounded-[4px] opacity-30 bg-white/5 relative overflow-hidden" 
+        style={{ borderColor: tetromino.color }} 
+      >
+        {/* Ghost diagonal lines pattern */}
+        <div className="absolute inset-0 opacity-20" style={{ backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 2px, #fff 2px, #fff 4px)' }} />
+      </div>
+    );
+  }
+
+  return (
+    <div className={`w-full h-full rounded-[4px] border ${tetromino.classes} relative overflow-hidden`}>
+      <div className="absolute top-0 left-0 w-full h-1/2 bg-gradient-to-b from-white/30 to-transparent" />
+    </div>
+  );
+};
+
+const MiniBoard = ({ tetromino }) => {
+  if (!tetromino) return <div className="w-full h-full flex items-center justify-center text-slate-600/50 text-sm font-bold tracking-widest">EMPTY</div>;
+  
+  const size = tetromino.length; 
+  return (
+    <div className="w-20 h-20 flex items-center justify-center">
+      <div 
+        className="grid gap-[2px]" 
+        style={{ 
+          gridTemplateColumns: `repeat(${size}, 1fr)`,
+          width: size === 4 ? '100%' : size === 3 ? '80%' : '55%',
+          aspectRatio: '1/1'
+        }}
+      >
+        {tetromino.map((row, y) => 
+          row.map((val, x) => (
+            <div key={`${y}-${x}`} className="w-full aspect-square">
+              {val !== 0 && <Cell type={val} mode="active" />}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};
+
+const SidePanel = ({ title, children }) => (
+  <div className="bg-slate-900/60 backdrop-blur-md border border-white/10 rounded-2xl p-4 flex flex-col items-center shadow-xl shadow-cyan-900/10">
+    <h2 className="text-slate-400 text-xs font-black tracking-widest mb-3">{title}</h2>
+    {children}
+  </div>
+);
+
+const ControlBtn = ({ onClick, children, className = '' }) => (
+  <button
+    onClick={(e) => { e.preventDefault(); onClick(); }}
+    className={`bg-slate-800/80 active:bg-slate-700 p-4 rounded-xl backdrop-blur-sm border border-white/10 text-slate-200 font-bold text-xl flex items-center justify-center shadow-lg transition-transform active:scale-95 touch-manipulation select-none ${className}`}
+  >
+    {children}
+  </button>
+);
+
+
+// --- Main Game Component ---
+
+export default function NeonTetris() {
+  const [stage, setStage] = useState(createStage());
+  const [player, setPlayer] = useState({
+    pos: { x: 0, y: 0 },
+    tetromino: TETROMINOS[0].shape,
+    collided: false,
+  });
+  const [nextTetromino, setNextTetromino] = useState(randomTetromino());
+  const [hold, setHold] = useState(null);
+  
+  const [dropTime, setDropTime] = useState(null);
+  const [gameOver, setGameOver] = useState(true);
+  const [isPaused, setIsPaused] = useState(false);
+  
+  const [score, setScore] = useState(0);
+  const [rows, setRows] = useState(0);
+  const [level, setLevel] = useState(1);
+  const [canHold, setCanHold] = useState(true);
+
+  // Use refs to avoid closure stale state in event listeners
+  const stateRef = useRef({ player, stage, gameOver, isPaused, level, canHold, hold, nextTetromino });
+  
+  useEffect(() => {
+    stateRef.current = { player, stage, gameOver, isPaused, level, canHold, hold, nextTetromino };
+  }, [player, stage, gameOver, isPaused, level, canHold, hold, nextTetromino]);
+
+  // --- Logic ---
+
+  const checkCollision = (playerObj, stageBoard, { x: moveX, y: moveY }) => {
+    for (let y = 0; y < playerObj.tetromino.length; y += 1) {
+      for (let x = 0; x < playerObj.tetromino[y].length; x += 1) {
+        if (playerObj.tetromino[y][x] !== 0) {
+          if (
+            !stageBoard[y + playerObj.pos.y + moveY] ||
+            !stageBoard[y + playerObj.pos.y + moveY][x + playerObj.pos.x + moveX] ||
+            stageBoard[y + playerObj.pos.y + moveY][x + playerObj.pos.x + moveX][1] !== 'clear'
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
+
+  const fixPlayerToStage = useCallback((currentPlayer) => {
+    const { stage, level, rows, nextTetromino } = stateRef.current;
+    
+    let newStage = stage.map(row => [...row]);
+    currentPlayer.tetromino.forEach((row, y) => {
+      row.forEach((value, x) => {
+        if (value !== 0) {
+          newStage[y + currentPlayer.pos.y][x + currentPlayer.pos.x] = [value, 'merged'];
+        }
+      });
+    });
+
+    // Sweep rows
+    let rowsCleared = 0;
+    const sweptStage = newStage.filter(row => row.some(cell => cell[0] === 0 || cell[1] === 'clear'));
+    rowsCleared = STAGE_HEIGHT - sweptStage.length;
+    for (let i = 0; i < rowsCleared; i++) {
+      sweptStage.unshift(new Array(STAGE_WIDTH).fill([0, 'clear']));
+    }
+
+    if (rowsCleared > 0) {
+      const linePoints = [0, 100, 300, 500, 800];
+      setScore(prev => prev + linePoints[rowsCleared] * level);
+      setRows(prev => prev + rowsCleared);
+      if (rows + rowsCleared >= level * 10) {
+        setLevel(prev => prev + 1);
+        setDropTime(Math.max(100, 1000 - level * 100)); 
+      }
+    }
+
+    setStage(sweptStage);
+    setCanHold(true);
+
+    // Spawn next piece
+    const nextPiece = nextTetromino;
+    const nextPlayer = {
+      pos: { x: STAGE_WIDTH / 2 - Math.floor(nextPiece[0].length / 2), y: 0 },
+      tetromino: nextPiece,
+    };
+
+    setPlayer({ ...nextPlayer, collided: false });
+    setNextTetromino(randomTetromino());
+
+    // Game Over check
+    if (checkCollision(nextPlayer, sweptStage, { x: 0, y: 0 })) {
+      setGameOver(true);
+      setDropTime(null);
+    }
+  }, []);
+
+  const movePlayer = useCallback((dir) => {
+    const { player, stage, gameOver, isPaused } = stateRef.current;
+    if (gameOver || isPaused) return;
+    
+    if (!checkCollision(player, stage, { x: dir, y: 0 })) {
+      setPlayer(prev => ({ ...prev, pos: { x: prev.pos.x + dir, y: prev.pos.y } }));
+    }
+  }, []);
+
+  const drop = useCallback(() => {
+    const { player, stage, gameOver, isPaused } = stateRef.current;
+    if (gameOver || isPaused) return;
+
+    if (!checkCollision(player, stage, { x: 0, y: 1 })) {
+      setPlayer(prev => ({ ...prev, pos: { x: prev.pos.x, y: prev.pos.y + 1 } }));
+    } else {
+      fixPlayerToStage(player);
+    }
+  }, [fixPlayerToStage]);
+
+  const dropPlayer = useCallback(() => {
+    setDropTime(null);
+    drop();
+  }, [drop]);
+
+  const hardDrop = useCallback(() => {
+    const { player, stage, gameOver, isPaused } = stateRef.current;
+    if (gameOver || isPaused) return;
+
+    let tmpY = 0;
+    while (!checkCollision(player, stage, { x: 0, y: tmpY + 1 })) {
+      tmpY += 1;
+    }
+    const droppedPlayer = { ...player, pos: { x: player.pos.x, y: player.pos.y + tmpY } };
+    setPlayer(droppedPlayer);
+    fixPlayerToStage(droppedPlayer);
+  }, [fixPlayerToStage]);
+
+  const playerRotate = useCallback((dir) => {
+    const { player, stage, gameOver, isPaused } = stateRef.current;
+    if (gameOver || isPaused) return;
+
+    const matrix = player.tetromino;
+    const rotated = matrix.map((_, index) => matrix.map(col => col[index]));
+    if (dir > 0) rotated.forEach(row => row.reverse());
+    else rotated.reverse();
+
+    const clonedPlayer = { ...player, tetromino: rotated };
+
+    // Wall kick
+    const pos = clonedPlayer.pos.x;
+    let offset = 1;
+    while (checkCollision(clonedPlayer, stage, { x: 0, y: 0 })) {
+      clonedPlayer.pos.x += offset;
+      offset = -(offset + (offset > 0 ? 1 : -1));
+      if (offset > clonedPlayer.tetromino[0].length + 1) {
+        return; // Rotation failed
+      }
+    }
+    setPlayer(clonedPlayer);
+  }, []);
+
+  const holdPiece = useCallback(() => {
+    const { player, canHold, hold, nextTetromino, gameOver, isPaused } = stateRef.current;
+    if (gameOver || isPaused || !canHold) return;
+
+    if (hold === null) {
+      setHold(player.tetromino);
+      setPlayer({
+        pos: { x: STAGE_WIDTH / 2 - Math.floor(nextTetromino[0].length / 2), y: 0 },
+        tetromino: nextTetromino,
+        collided: false,
+      });
+      setNextTetromino(randomTetromino());
+    } else {
+      const temp = player.tetromino;
+      setPlayer({
+        pos: { x: STAGE_WIDTH / 2 - Math.floor(hold[0].length / 2), y: 0 },
+        tetromino: hold,
+        collided: false,
+      });
+      setHold(temp);
+    }
+    setCanHold(false);
+  }, []);
+
+  const startGame = () => {
+    setStage(createStage());
+    const firstPiece = randomTetromino();
+    setPlayer({
+      pos: { x: STAGE_WIDTH / 2 - Math.floor(firstPiece[0].length / 2), y: 0 },
+      tetromino: firstPiece,
+      collided: false,
+    });
+    setNextTetromino(randomTetromino());
+    setScore(0);
+    setRows(0);
+    setLevel(1);
+    setGameOver(false);
+    setIsPaused(false);
+    setHold(null);
+    setCanHold(true);
+    setDropTime(1000);
+  };
+
+  const togglePause = useCallback(() => {
+    const { gameOver, isPaused, level } = stateRef.current;
+    if (gameOver) return;
+    if (isPaused) {
+      setIsPaused(false);
+      setDropTime(Math.max(100, 1000 - (level - 1) * 100));
+    } else {
+      setIsPaused(true);
+      setDropTime(null);
+    }
+  }, []);
+
+  // --- Loops & Events ---
+
+  // Custom useInterval hook
+  const savedCallback = useRef();
+  useEffect(() => { savedCallback.current = drop; }, [drop]);
+  useEffect(() => {
+    if (dropTime !== null) {
+      const id = setInterval(() => savedCallback.current(), dropTime);
+      return () => clearInterval(id);
+    }
+  }, [dropTime]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const { gameOver } = stateRef.current;
+      if (gameOver) return;
+      
+      if ([32, 37, 38, 39, 40].includes(e.keyCode)) e.preventDefault();
+      if (e.keyCode === 80) { togglePause(); return; } // P
+      
+      if (e.keyCode === 37) movePlayer(-1);       // Left
+      else if (e.keyCode === 39) movePlayer(1);   // Right
+      else if (e.keyCode === 40) dropPlayer();    // Down
+      else if (e.keyCode === 38 || e.keyCode === 88) playerRotate(1);  // Up or X
+      else if (e.keyCode === 90) playerRotate(-1); // Z
+      else if (e.keyCode === 32) hardDrop();      // Space
+      else if (e.keyCode === 67) holdPiece();     // C
+    };
+
+    const handleKeyUp = (e) => {
+      const { gameOver, isPaused, level } = stateRef.current;
+      if (e.keyCode === 40 && !gameOver && !isPaused) {
+        setDropTime(Math.max(100, 1000 - (level - 1) * 100));
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown, { passive: false });
+    document.addEventListener('keyup', handleKeyUp);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [movePlayer, dropPlayer, playerRotate, hardDrop, holdPiece, togglePause]);
+
+  // --- Rendering Prep ---
+
+  const getDisplayBoard = () => {
+    const newStage = stage.map(row => [...row]);
+
+    if (!gameOver && player.tetromino) {
+      // 1. Calculate and draw Ghost
+      let ghostY = 0;
+      while (!checkCollision(player, stage, { x: 0, y: ghostY + 1 })) {
+        ghostY += 1;
+      }
+      player.tetromino.forEach((row, y) => {
+        row.forEach((value, x) => {
+          if (value !== 0) {
+            const ty = y + player.pos.y + ghostY;
+            const tx = x + player.pos.x;
+            if (ty >= 0 && ty < STAGE_HEIGHT && newStage[ty][tx][0] === 0) {
+               newStage[ty][tx] = [value, 'ghost'];
+            }
+          }
+        });
+      });
+
+      // 2. Draw Active Player
+      player.tetromino.forEach((row, y) => {
+        row.forEach((value, x) => {
+          if (value !== 0) {
+            const ty = y + player.pos.y;
+            const tx = x + player.pos.x;
+            if (ty >= 0 && ty < STAGE_HEIGHT) {
+              newStage[ty][tx] = [value, 'active'];
+            }
+          }
+        });
+      });
+    }
+
+    return newStage;
+  };
+
+  const displayBoard = getDisplayBoard();
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 font-sans text-white overflow-hidden relative selection:bg-transparent">
+      {/* Dynamic Background */}
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,_var(--tw-gradient-stops))] from-blue-900/20 via-slate-950 to-slate-950 pointer-events-none" />
+      
+      <h1 className="text-4xl md:text-5xl font-black mb-6 tracking-[0.2em] text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-500 drop-shadow-[0_0_15px_rgba(6,182,212,0.5)] z-10">
+        NEON TETRIS
+      </h1>
+
+      <div className="flex flex-col md:flex-row gap-6 z-10 w-full max-w-5xl justify-center items-center md:items-start">
+        
+        {/* Left Side: HOLD & STATS */}
+        <div className="flex w-full md:w-48 gap-4 md:gap-6 justify-center md:flex-col order-2 md:order-1">
+          <div className="flex-1 md:flex-none">
+            <SidePanel title="HOLD">
+              <MiniBoard tetromino={hold} />
+            </SidePanel>
+          </div>
+          <div className="flex-1 md:flex-none">
+            <SidePanel title="STATS">
+              <div className="flex flex-col items-center w-full">
+                <span className="text-slate-500 text-[10px] font-bold tracking-widest mt-2">SCORE</span>
+                <span className="text-2xl font-black text-cyan-400 mb-2 drop-shadow-[0_0_8px_rgba(6,182,212,0.5)]">{score}</span>
+                
+                <div className="w-full h-px bg-white/10 my-1" />
+                
+                <span className="text-slate-500 text-[10px] font-bold tracking-widest mt-2">LEVEL</span>
+                <span className="text-xl font-black text-blue-400 mb-2">{level}</span>
+                
+                <div className="w-full h-px bg-white/10 my-1" />
+                
+                <span className="text-slate-500 text-[10px] font-bold tracking-widest mt-2">LINES</span>
+                <span className="text-xl font-black text-purple-400">{rows}</span>
+              </div>
+            </SidePanel>
+          </div>
+
+          {/* Desktop Controls Info */}
+          <div className="hidden md:block bg-slate-900/60 p-4 rounded-2xl border border-white/10 backdrop-blur-md text-xs text-slate-400 font-mono mt-4 leading-relaxed">
+            <p className="text-slate-300 font-bold mb-2">CONTROLS</p>
+            <p><span className="text-cyan-400">← →</span> Move</p>
+            <p><span className="text-cyan-400">↑ / X</span> Rotate Right</p>
+            <p><span className="text-cyan-400">Z</span> Rotate Left</p>
+            <p><span className="text-cyan-400">↓</span> Soft Drop</p>
+            <p><span className="text-cyan-400">Space</span> Hard Drop</p>
+            <p><span className="text-cyan-400">C</span> Hold</p>
+            <p><span className="text-cyan-400">P</span> Pause</p>
+          </div>
+        </div>
+
+        {/* Center: GAME BOARD */}
+        <div className="order-1 md:order-2 flex flex-col items-center relative">
+          <div 
+            className="w-full max-w-[280px] sm:max-w-[320px] aspect-[1/2] grid bg-slate-900/80 backdrop-blur-xl border border-slate-700/50 p-2 rounded-xl shadow-[0_0_50px_rgba(8,145,178,0.15)] relative overflow-hidden"
+            style={{ 
+              gridTemplateRows: `repeat(${STAGE_HEIGHT}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${STAGE_WIDTH}, minmax(0, 1fr))`,
+              gap: '1px'
+            }}
+          >
+            {displayBoard.map((row, y) => 
+              row.map((cell, x) => <Cell key={`${y}-${x}`} type={cell[0]} mode={cell[1]} />)
+            )}
+          </div>
+          
+          {/* Overlays (Game Over / Pause) */}
+          {(gameOver || isPaused) && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center p-4">
+              <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-[4px] rounded-xl" />
+              <div className="relative text-center p-6 bg-slate-900/90 border border-slate-700 rounded-2xl shadow-2xl shadow-cyan-900/50 w-full max-w-[260px]">
+                {gameOver ? (
+                  <>
+                    {score > 0 && <div className="text-cyan-400 text-lg font-bold mb-2 tracking-widest">SCORE: {score}</div>}
+                    <h2 className="text-3xl font-black text-white tracking-widest mb-6 drop-shadow-md">
+                      {score === 0 && level === 1 ? 'READY?' : 'GAME OVER'}
+                    </h2>
+                    <button 
+                      onClick={startGame}
+                      className="w-full bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-black py-4 px-6 rounded-xl shadow-[0_0_20px_rgba(6,182,212,0.4)] transition-all hover:scale-105 active:scale-95"
+                    >
+                      {score === 0 && level === 1 ? 'START GAME' : 'PLAY AGAIN'}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="text-3xl font-black text-white tracking-widest mb-6">PAUSED</h2>
+                    <button 
+                      onClick={togglePause}
+                      className="w-full bg-gradient-to-r from-slate-600 to-slate-700 hover:from-slate-500 hover:to-slate-600 text-white font-black py-4 px-6 rounded-xl transition-all active:scale-95"
+                    >
+                      RESUME
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right Side: NEXT */}
+        <div className="hidden md:flex flex-col gap-6 w-48 order-3">
+          <SidePanel title="NEXT">
+            <MiniBoard tetromino={nextTetromino} />
+          </SidePanel>
+        </div>
+      </div>
+
+      {/* Mobile Controls */}
+      <div className="md:hidden w-full max-w-[320px] mt-6 grid grid-cols-4 gap-2 z-10 order-4 pb-8">
+        <ControlBtn onClick={holdPiece} className="text-sm">HOLD</ControlBtn>
+        <ControlBtn onClick={() => playerRotate(-1)} className="text-lg">↶</ControlBtn>
+        <ControlBtn onClick={() => playerRotate(1)} className="text-lg">↷</ControlBtn>
+        <ControlBtn onClick={hardDrop} className="text-xl font-black text-red-400">⤓</ControlBtn>
+        
+        <ControlBtn onClick={() => movePlayer(-1)} className="col-span-1 text-2xl">←</ControlBtn>
+        <ControlBtn onClick={dropPlayer} className="col-span-2 text-2xl text-cyan-400">↓</ControlBtn>
+        <ControlBtn onClick={() => movePlayer(1)} className="col-span-1 text-2xl">→</ControlBtn>
+      </div>
+    </div>
+  );
+}
